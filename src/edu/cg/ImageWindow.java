@@ -9,6 +9,7 @@ import javax.imageio.ImageIO;
 import java.io.File;
 import java.io.IOException;
 
+import java.awt.Image;
 import java.awt.Graphics;
 import java.awt.Dimension;
 import java.awt.BorderLayout;
@@ -38,6 +39,10 @@ public class ImageWindow extends JFrame {
 		ImageWindow.img = img;
 
 		setTitle(title);
+		Image appIcon = MainWindow.loadAppIcon();
+		if (appIcon != null) {
+			setIconImage(appIcon);
+		}
 		contentPane = new JPanel();
 		contentPane.setBorder(new EmptyBorder(5, 5, 5, 5));
 		setContentPane(contentPane);

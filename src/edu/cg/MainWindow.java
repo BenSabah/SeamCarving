@@ -10,6 +10,7 @@ import javax.imageio.ImageIO;
 import java.io.File;
 import java.io.PrintWriter;
 import java.io.IOException;
+import java.net.URL;
 
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -26,6 +27,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.JFormattedTextField;
 import javax.swing.border.EtchedBorder;
 
+import java.awt.Image;
 import java.awt.GridLayout;
 import java.awt.FlowLayout;
 import java.awt.BorderLayout;
@@ -66,6 +68,10 @@ public class MainWindow extends JFrame {
 		}
 
 		setTitle("ex1: Image Processing Application");
+		Image appIcon = loadAppIcon();
+		if (appIcon != null) {
+			setIconImage(appIcon);
+		}
 		// The following line makes sure that all application threads are
 		// terminated when this window is closed.
 		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -331,6 +337,22 @@ public class MainWindow extends JFrame {
 		imgTitle.append(txt + "; ");
 		txtStatus.setText(imgTitle.toString());
 		new ImageWindow(img, imgTitle.toString()).setVisible(true);
+	}
+
+	static Image loadAppIcon() {
+		try {
+			URL resource = MainWindow.class.getResource("/Assets/logo.png");
+			if (resource != null) {
+				return ImageIO.read(resource);
+			}
+			File file = new File("Assets/logo.png");
+			if (file.isFile()) {
+				return ImageIO.read(file);
+			}
+		} catch (IOException ignored) {
+			// Fall back to default window icon if the asset cannot be loaded.
+		}
+		return null;
 	}
 
 	static int getScreenWidth() {
