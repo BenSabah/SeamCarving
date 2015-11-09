@@ -4,246 +4,260 @@ import java.awt.image.BufferedImage;
 
 public class Retargeter {
 
-	private BufferedImage img;
-	private int k;
-	private int[][] grayScaleMatrix;
-	private boolean isVertical;
-	private int[][] costMatrix;
-	private int[][] seamOrderMatrix;
-	private int[][] helperMatrix;
-	private int WIDTH_OF_RELEVANCE;
-	private final int LARGE_NUMBER = 0xffff;
-	private final int RED_COLOR = ImageProc.calcRGB(255, 255, 0, 0);
+    private static final int LARGE_NUMBER = Integer.MAX_VALUE / 4;
+    private static final int RED_COLOR = ImageProc.calcRGB(255, 255, 0, 0);
 
-	// Does all necessary pre-processing, including the calculation of the seam
-	// order matrix. k is the amount of seams to pre-process isVertical tells
-	// whether the resizing is vertical or horizontal
-	public Retargeter(BufferedImage img, int k, boolean isVertical) {
-		this.isVertical = isVertical;
-		this.k = k;
-		this.img = (isVertical) ? ImageProc.rotatePictureCW(img) : img;
+    private final BufferedImage img;
+    private final int width;
+    private final int height;
+    private final int k;
+    private final boolean isVertical;
+    private final int[] grayScaleMatrix;
+    private final int[] costMatrix;
+    private final int[] seamOrderMatrix;
+    private final int[] helperMatrix;
+    private final int[] seamCols;
+    private int widthOfRelevance;
 
-		// Create the helper matrix, and get the gray-scale image as a matrix.
-		startHelperMatrix();
-		grayScaleMatrix = ImageProc.convertBufImgToIntArr(ImageProc.grayScale(this.img));
+    // Does all necessary pre-processing, including the calculation of the seam
+    // order matrix. k is the amount of seams to pre-process isVertical tells
+    // whether the resizing is vertical or horizontal
+    public Retargeter(BufferedImage img, int k, boolean isVertical) {
+        this.isVertical = isVertical;
+        this.img = (isVertical) ? ImageProc.rotatePictureCW(img) : img;
+        this.width = this.img.getWidth();
+        this.height = this.img.getHeight();
+        this.k = Math.min(Math.max(0, k), Math.max(0, this.width - 2));
+        this.widthOfRelevance = this.width;
 
-		// Calculate the starting costs matrix.
-		calculateCostsMatrix();
+        int size = this.width * this.height;
+        this.helperMatrix = new int[size];
+        this.costMatrix = new int[size];
+        this.seamOrderMatrix = new int[size];
+        this.seamCols = new int[this.height];
 
-		// Calculate the amount of requested seams.
-		calculateSeamsOrderMatrix();
-	}
+        if (this.k > 0) {
+            startHelperMatrix();
+            this.grayScaleMatrix = ImageProc.toGrayScaleFlat(this.img);
+            computeCosts(false);
+            calculateSeamsOrderMatrix();
+        } else {
+            this.grayScaleMatrix = new int[0];
+        }
+    }
 
-	private void startHelperMatrix() {
-		int width = img.getWidth();
-		int height = img.getHeight();
-		helperMatrix = new int[height][width];
+    private void startHelperMatrix() {
+        for (int y = 0; y < height; y++) {
+            int row = y * width;
+            for (int x = 0; x < width; x++) {
+                helperMatrix[row + x] = x;
+            }
+        }
+    }
 
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				helperMatrix[y][x] = x;
-			}
-		}
-	}
+    // Does the actual resizing of the image
+    public BufferedImage retarget(int newSize) {
+        if (newSize <= 0) {
+            throw new IllegalArgumentException("Target size must be positive: " + newSize);
+        }
 
-	// Does the actual resizing of the image
-	public BufferedImage retarget(int newSize) {
-		int width = img.getWidth();
-		int height = img.getHeight();
-		BufferedImage res = new BufferedImage(newSize, height, img.getType());
+        if (newSize == width) {
+            return (isVertical) ? ImageProc.rotatePictureCCW(img) : ImageProc.copyImage(img);
+        }
 
-		// Check if squeezing or stretching;
-		boolean squeeze = (newSize <= width);
+        // Handle multi-pass stretching when requested increase exceeds available seams.
+        if (newSize > width && (newSize - width) > k && k > 0) {
+            BufferedImage current = retarget(width + k);
+            if (isVertical) {
+                return ImageProc.retargetVertical(current, newSize);
+            }
+            return ImageProc.retargetHorizontal(current, newSize);
+        }
 
-		if (squeeze) {
-			// Squeeze.
-			for (int y = 0; y < height; y++) {
-				for (int x = 0; x < WIDTH_OF_RELEVANCE; x++) {
-					res.setRGB(x, y, img.getRGB(helperMatrix[y][x], y));
-				}
-			}
-		} else {
-			// Stretch.
-			int targetX = 0;
-			for (int y = 0; y < height; y++) {
-				targetX = 0;
-				for (int x = 0; x < width; x++) {
+        int[] srcPixels = img.getRGB(0, 0, width, height, null, 0, width);
+        int[] dstPixels = new int[newSize * height];
 
-					// If stepped on a seam duplicate it.
-					if (seamOrderMatrix[y][x] > 0) {
-						res.setRGB(targetX++, y, img.getRGB(x, y));
-					}
-					res.setRGB(targetX++, y, img.getRGB(x, y));
-				}
-			}
-		}
+        if (newSize < width) {
+            int colsToCopy = Math.min(newSize, widthOfRelevance);
+            for (int y = 0; y < height; y++) {
+                int srcRow = y * width;
+                int dstRow = y * newSize;
+                for (int x = 0; x < colsToCopy; x++) {
+                    int origX = (k > 0) ? helperMatrix[srcRow + x] : x;
+                    dstPixels[dstRow + x] = srcPixels[srcRow + origX];
+                }
+                // Fallback if caller requested shrinking beyond available seams (width - 2).
+                for (int x = colsToCopy; x < newSize; x++) {
+                    dstPixels[dstRow + x] = srcPixels[srcRow + Math.min(x, width - 1)];
+                }
+            }
+        } else {
+            int seamsToInsert = newSize - width;
+            for (int y = 0; y < height; y++) {
+                int srcRow = y * width;
+                int dstRow = y * newSize;
+                int targetX = 0;
+                for (int x = 0; x < width && targetX < newSize; x++) {
+                    int pixel = srcPixels[srcRow + x];
+                    int order = seamOrderMatrix[srcRow + x];
+                    if (order > 0 && order <= seamsToInsert && targetX + 1 < newSize) {
+                        dstPixels[dstRow + targetX++] = pixel;
+                    }
+                    dstPixels[dstRow + targetX++] = pixel;
+                }
+                while (targetX < newSize) {
+                    dstPixels[dstRow + targetX++] = srcPixels[srcRow + width - 1];
+                }
+            }
+        }
 
-		// If Vertical we need to rotate it to original position.
-		return (isVertical) ? ImageProc.rotatePictureCCW(res) : res;
-	}
+        BufferedImage res = ImageProc.createImage(newSize, height, ImageProc.safeImageType(img), dstPixels);
 
-	// Colors the seams pending for removal/duplication
-	public BufferedImage showSeams(int newSize) {
-		int gap = Math.abs(((isVertical) ? img.getHeight() : img.getWidth()) - newSize);
+        // If vertical we need to rotate it back to the original orientation.
+        return (isVertical) ? ImageProc.rotatePictureCCW(res) : res;
+    }
 
-		// Making sure we are not asked for more seams than we have.
-		gap = (gap > k) ? k : gap;
+    // Colors the seams pending for removal/duplication
+    public BufferedImage showSeams(int newSize) {
+        int gap = Math.abs(width - newSize);
+        gap = Math.min(gap, k);
 
-		int width = img.getWidth();
-		int height = img.getHeight();
-		BufferedImage res = new BufferedImage(width, height, img.getType());
+        int[] srcPixels = img.getRGB(0, 0, width, height, null, 0, width);
+        int[] dstPixels = new int[srcPixels.length];
 
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				int val = seamOrderMatrix[y][x];
+        for (int i = 0; i < srcPixels.length; i++) {
+            int val = seamOrderMatrix[i];
+            dstPixels[i] = (val != 0 && val <= gap) ? RED_COLOR : srcPixels[i];
+        }
 
-				// If there's a seam, color it RED, else, copy the origial color
-				if (val != 0 && val <= gap) {
-					res.setRGB(x, y, RED_COLOR);
-				} else {
-					res.setRGB(x, y, img.getRGB(x, y));
-				}
-			}
-		}
-		return (isVertical) ? ImageProc.rotatePictureCCW(res) : res;
-	}
+        BufferedImage res = ImageProc.createImage(width, height, ImageProc.safeImageType(img), dstPixels);
+        return (isVertical) ? ImageProc.rotatePictureCCW(res) : res;
+    }
 
-	// Calculates the cost matrix for a given image width (w).
-	// To be used inside calculateSeamsOrderMatrix().
-	private void calculateCostsMatrix() {
-		int height = img.getHeight();
-		int width = img.getWidth();
-		costMatrix = new int[height][width];
-		WIDTH_OF_RELEVANCE = width;
+    // Calculates the Forward Energy cumulative cost matrix for [0, widthOfRelevance).
+    // When incremental is true, skips columns strictly left of the dirty region caused by the last removed seam.
+    private void computeCosts(boolean incremental) {
+        int w = widthOfRelevance;
+        if (w <= 0) {
+            return;
+        }
 
-		// Setting the 2 sides of the picture to max integer.
-		for (int y = 0; y < height; y++) {
-			costMatrix[y][0] = LARGE_NUMBER;
-			costMatrix[y][width - 1] = LARGE_NUMBER;
-		}
+        // Set left and right borders to LARGE_NUMBER sentinel.
+        for (int y = 0; y < height; y++) {
+            int row = y * width;
+            costMatrix[row] = LARGE_NUMBER;
+            costMatrix[row + w - 1] = LARGE_NUMBER;
+        }
 
-		// Calculate the first row energies.
-		for (int x = 1; x < width - 1; x++) {
-			costMatrix[0][x] = Math.abs(grayScaleMatrix[0][x - 1] - grayScaleMatrix[0][x + 1]);
-		}
+        int startCol = incremental ? Math.max(1, seamCols[0] - 1) : 1;
+        // First row energies.
+        for (int x = startCol; x < w - 1; x++) {
+            costMatrix[x] = Math.abs(grayScaleMatrix[x - 1] - grayScaleMatrix[x + 1]);
+        }
 
-		// Calculating the rest of the values of the cost matrix.
-		for (int y = 1; y < height; y++) {
-			for (int x = 1; x < width - 1; x++) {
-				int center = Math.abs(grayScaleMatrix[y][x + 1] - grayScaleMatrix[y][x - 1]);
-				int left = center + Math.abs(grayScaleMatrix[y - 1][x] - grayScaleMatrix[y][x - 1]);
-				int right = center + Math.abs(grayScaleMatrix[y][x + 1] - grayScaleMatrix[y - 1][x]);
+        // Remaining rows using Forward Energy DP.
+        for (int y = 1; y < height; y++) {
+            int row = y * width;
+            int prevRow = row - width;
+            if (incremental) {
+                startCol = Math.max(1, Math.min(startCol - 1, seamCols[y] - 1));
+            }
+            for (int x = startCol; x < w - 1; x++) {
+                int leftGray = grayScaleMatrix[row + x - 1];
+                int rightGray = grayScaleMatrix[row + x + 1];
+                int upGray = grayScaleMatrix[prevRow + x];
 
-				int cCost = costMatrix[y - 1][x] + center;
-				int lCost = costMatrix[y - 1][x - 1] + left;
-				int rCost = costMatrix[y - 1][x + 1] + right;
+                int center = Math.abs(rightGray - leftGray);
+                int left = center + Math.abs(upGray - leftGray);
+                int right = center + Math.abs(upGray - rightGray);
 
-				costMatrix[y][x] = threeWayMin(cCost, lCost, rCost);
-			}
-		}
-	}
+                int cCost = costMatrix[prevRow + x] + center;
+                int lCost = costMatrix[prevRow + x - 1] + left;
+                int rCost = costMatrix[prevRow + x + 1] + right;
 
-	// Calculates the order in which seams are extracted
-	private void calculateSeamsOrderMatrix() {
-		int height = img.getHeight();
-		int width = img.getWidth();
-		seamOrderMatrix = new int[height][width];
+                costMatrix[row + x] = threeWayMin(cCost, lCost, rCost);
+            }
+        }
+    }
 
-		for (int i = 1; i <= k; i++) {
-			// Start by finding the lowest cost at the bottom line.
-			int curIndex = indexOfMinInt(costMatrix[height - 1]);
-			seamOrderMatrix[height - 1][curIndex] = i;
-			pullPixels(curIndex, height - 1);
+    // Calculates the order in which seams are extracted
+    private void calculateSeamsOrderMatrix() {
+        for (int i = 1; i <= k; i++) {
+            if (widthOfRelevance <= 2) {
+                break;
+            }
 
-			for (int y = height - 2; y >= 0; y--) {
+            int bottomRow = (height - 1) * width;
+            int curIndex = indexOfMinInt(bottomRow);
+            seamCols[height - 1] = curIndex;
+            seamOrderMatrix[bottomRow + helperMatrix[bottomRow + curIndex]] = i;
+            pullPixels(curIndex, bottomRow);
 
-				// Get the cost of each pixel.
-				int leftVal = costMatrix[y][curIndex - 1];
-				int centerVal = costMatrix[y][curIndex];
-				int rightVal = costMatrix[y][curIndex + 1];
+            for (int y = height - 2; y >= 0; y--) {
+                int row = y * width;
+                int leftVal = (curIndex > 1) ? costMatrix[row + curIndex - 1] : LARGE_NUMBER;
+                int centerVal = costMatrix[row + curIndex];
+                int rightVal = (curIndex < widthOfRelevance - 2) ? costMatrix[row + curIndex + 1] : LARGE_NUMBER;
 
-				int min = threeWayMin(leftVal, centerVal, rightVal);
+                int min = threeWayMin(leftVal, centerVal, rightVal);
+                if (min == leftVal && curIndex > 1) {
+                    curIndex--;
+                } else if (min == rightVal && min != centerVal && curIndex < widthOfRelevance - 2) {
+                    curIndex++;
+                }
 
-				// Update the Seam-Order matrix.
-				if (min == leftVal) {
-					curIndex = curIndex - 1;
-				} else if (min == centerVal) {
-					// curIndex = curIndex;
-				} else if (min == rightVal) {
-					curIndex = curIndex + 1;
-				}
-				seamOrderMatrix[y][helperMatrix[y][curIndex]] = i;
-				pullPixels(curIndex, y);
-			}
-			WIDTH_OF_RELEVANCE--;
-			recalculateCosts();
-		}
-	}
+                seamCols[y] = curIndex;
+                seamOrderMatrix[row + helperMatrix[row + curIndex]] = i;
+                pullPixels(curIndex, row);
+            }
 
-	// This method pulls the values of the asked "pixel", essentially removing
-	// the fact that it was there.
-	private void pullPixels(int xPoint, int yPoint) {
-		for (int x = xPoint; x < WIDTH_OF_RELEVANCE - 1; x++) {
-			grayScaleMatrix[yPoint][x] = grayScaleMatrix[yPoint][x + 1];
-			helperMatrix[yPoint][x] = helperMatrix[yPoint][x + 1];
-		}
-	}
+            widthOfRelevance--;
+            computeCosts(true);
+        }
+    }
 
-	private void recalculateCosts() {
-		int height = img.getHeight();
+    // Removes pixel at xPoint from the row by shifting remaining elements left.
+    private void pullPixels(int xPoint, int rowOffset) {
+        int count = widthOfRelevance - xPoint - 1;
+        if (count > 0) {
+            System.arraycopy(grayScaleMatrix, rowOffset + xPoint + 1, grayScaleMatrix, rowOffset + xPoint, count);
+            System.arraycopy(helperMatrix, rowOffset + xPoint + 1, helperMatrix, rowOffset + xPoint, count);
+        }
+    }
 
-		// Setting the 2 sides of the picture to max integer.
-		for (int y = 0; y < height; y++) {
-			costMatrix[y][0] = LARGE_NUMBER;
-			costMatrix[y][WIDTH_OF_RELEVANCE - 1] = LARGE_NUMBER;
-		}
+    // For debugging purposes.
+    public int[][] getCostMatrix() {
+        return to2D(costMatrix);
+    }
 
-		// Re-Calculate the first row energies.
-		for (int x = 1; x < WIDTH_OF_RELEVANCE - 1; x++) {
-			costMatrix[0][x] = Math.abs(grayScaleMatrix[0][x - 1] - grayScaleMatrix[0][x + 1]);
-		}
+    // For debugging purposes.
+    public int[][] getSeamOrderMatrix() {
+        return to2D(seamOrderMatrix);
+    }
 
-		// Re-calculating the values of the cost matrix.
-		for (int y = 1; y < height; y++) {
-			for (int x = 1; x < WIDTH_OF_RELEVANCE - 1; x++) {
+    private int[][] to2D(int[] flat) {
+        int[][] out = new int[height][width];
+        for (int y = 0; y < height; y++) {
+            System.arraycopy(flat, y * width, out[y], 0, width);
+        }
+        return out;
+    }
 
-				int center = Math.abs(grayScaleMatrix[y][x + 1] - grayScaleMatrix[y][x - 1]);
-				int left = center + Math.abs(grayScaleMatrix[y - 1][x] - grayScaleMatrix[y][x - 1]);
-				int right = center + Math.abs(grayScaleMatrix[y - 1][x] - grayScaleMatrix[y][x + 1]);
+    private int threeWayMin(int a, int b, int c) {
+        return Math.min(Math.min(a, b), c);
+    }
 
-				int cCost = costMatrix[y - 1][x] + center;
-				int lCost = costMatrix[y - 1][x - 1] + left;
-				int rCost = costMatrix[y - 1][x + 1] + right;
-
-				costMatrix[y][x] = threeWayMin(cCost, lCost, rCost);
-			}
-		}
-	}
-
-	// For debugging purposes.
-	public int[][] getCostMatrix() {
-		return costMatrix;
-	}
-
-	// For debugging purposes.
-	public int[][] getSeamOrderMatrix() {
-		return seamOrderMatrix;
-	}
-
-	// Do i really need to explain ?
-	private int threeWayMin(int a, int b, int c) {
-		return Math.min(Math.min(a, b), c);
-	}
-
-	// This method returns the index of the lowest value of the given array.
-	private int indexOfMinInt(int[] costs) {
-		int indexOfLowest = 0;
-		for (int x = 1; x < costs.length; x++) {
-			if (costs[x] < costs[indexOfLowest]) {
-				indexOfLowest = x;
-			}
-		}
-
-		return indexOfLowest;
-	}
+    // Returns the index of the lowest cost within the active interior range [1, widthOfRelevance - 1).
+    private int indexOfMinInt(int rowOffset) {
+        int minIdx = 1;
+        int minVal = costMatrix[rowOffset + 1];
+        for (int x = 2; x < widthOfRelevance - 1; x++) {
+            int val = costMatrix[rowOffset + x];
+            if (val < minVal) {
+                minVal = val;
+                minIdx = x;
+            }
+        }
+        return minIdx;
+    }
 }
