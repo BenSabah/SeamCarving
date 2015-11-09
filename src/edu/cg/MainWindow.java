@@ -4,389 +4,400 @@
 
 package edu.cg;
 
-import java.util.Vector;
 import javax.imageio.ImageIO;
-
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.EtchedBorder;
+import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.image.BufferedImage;
 import java.io.File;
-import java.io.PrintWriter;
 import java.io.IOException;
 import java.net.URL;
-
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JFrame;
-import javax.swing.JButton;
-import javax.swing.UIManager;
-import javax.swing.JTextArea;
-import javax.swing.BoxLayout;
-import javax.swing.JTextField;
-import javax.swing.JOptionPane;
-import javax.swing.JScrollPane;
-import javax.swing.JFileChooser;
-import javax.swing.border.EmptyBorder;
-import javax.swing.JFormattedTextField;
-import javax.swing.border.EtchedBorder;
-
-import java.awt.Image;
-import java.awt.GridLayout;
-import java.awt.FlowLayout;
-import java.awt.BorderLayout;
-import java.awt.event.ActionEvent;
-import java.awt.GraphicsEnvironment;
-import java.awt.image.BufferedImage;
-import java.awt.event.ActionListener;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
 
 @SuppressWarnings("serial")
 public class MainWindow extends JFrame {
 
-	private BufferedImage img;
-	private StringBuffer imgTitle;
-	private Vector<JButton> operationButtons = new Vector<JButton>();
+    private final List<JButton> operationButtons = new ArrayList<JButton>();
+    private BufferedImage img;
+    private StringBuilder imgTitle;
+    private JPanel contentPane;
+    private JTextField txtFilename;
+    private JFormattedTextField txtRetargetHeight;
+    private JFormattedTextField txtRetargetWidth;
+    private JTextArea txtStatus;
 
-	private JPanel contentPane;
-	private JTextField txtFilename;
-	private JFormattedTextField txtRetargetHeight;
-	private JFormattedTextField txtRetargetWidth;
-	private JTextArea txtStatus;
+    /**
+     * Create the frame.
+     */
+    public MainWindow() {
+        // Fix the program ugly look.
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception e) {
+        }
 
-	/**
-	 * Launch the application.
-	 */
-	public static void main(String[] args) {
-		JFrame wnd = new MainWindow();
-		wnd.setVisible(true);
-	}
+        setTitle("ex1: Image Processing Application");
+        Image appIcon = loadAppIcon();
+        if (appIcon != null) {
+            setIconImage(appIcon);
+        }
+        // The following line makes sure that all application threads are
+        // terminated when this window is closed.
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
-	/**
-	 * Create the frame.
-	 */
-	public MainWindow() {
-		// Fix the program ugly look.
-		try {
-			UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-		} catch (Exception e) {
-		}
+        contentPane = new JPanel();
+        contentPane.setBorder(new EmptyBorder(5, 5, 5, 5));
+        setContentPane(contentPane);
+        contentPane.setLayout(new BorderLayout(0, 0));
 
-		setTitle("ex1: Image Processing Application");
-		Image appIcon = loadAppIcon();
-		if (appIcon != null) {
-			setIconImage(appIcon);
-		}
-		// The following line makes sure that all application threads are
-		// terminated when this window is closed.
-		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        // Upper panel
+        JPanel panelFileSelection = new JPanel();
+        panelFileSelection.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
+        contentPane.add(panelFileSelection, BorderLayout.NORTH);
+        panelFileSelection.setLayout(new BoxLayout(panelFileSelection, BoxLayout.X_AXIS));
 
-		contentPane = new JPanel();
-		contentPane.setBorder(new EmptyBorder(5, 5, 5, 5));
-		setContentPane(contentPane);
-		contentPane.setLayout(new BorderLayout(0, 0));
+        txtFilename = new JTextField();
+        txtFilename.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                open(txtFilename.getText());
+            }
+        });
+        panelFileSelection.add(txtFilename);
+        txtFilename.setColumns(40);
 
-		// Upper panel
-		JPanel panelFileSelection = new JPanel();
-		panelFileSelection.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
-		contentPane.add(panelFileSelection, BorderLayout.NORTH);
-		panelFileSelection.setLayout(new BoxLayout(panelFileSelection, BoxLayout.X_AXIS));
+        JButton btnBrowse = new JButton("Browse...");
+        btnBrowse.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent arg0) {
+                JFileChooser fileChooser = new JFileChooser();
+                int ret = fileChooser.showOpenDialog(MainWindow.this);
+                if (ret == JFileChooser.APPROVE_OPTION) {
+                    String filename = fileChooser.getSelectedFile().getPath();
+                    txtFilename.setText(filename);
+                    open(filename);
+                }
+            }
+        });
+        panelFileSelection.add(btnBrowse);
 
-		txtFilename = new JTextField();
-		txtFilename.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				open(txtFilename.getText());
-			}
-		});
-		panelFileSelection.add(txtFilename);
-		txtFilename.setColumns(40);
+        JButton btnReload = new JButton("Reset to original");
+        btnReload.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                open(txtFilename.getText());
+            }
+        });
+        panelFileSelection.add(btnReload);
 
-		JButton btnBrowse = new JButton("Browse...");
-		btnBrowse.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent arg0) {
-				JFileChooser fileChooser = new JFileChooser();
-				int ret = fileChooser.showOpenDialog(MainWindow.this);
-				if (ret == JFileChooser.APPROVE_OPTION) {
-					String filename = fileChooser.getSelectedFile().getPath();
-					txtFilename.setText(filename);
-					open(filename);
-				}
-			}
-		});
-		panelFileSelection.add(btnBrowse);
+        JPanel panelOperations = new JPanel();
+        contentPane.add(panelOperations, BorderLayout.CENTER);
+        panelOperations.setLayout(new GridLayout(0, 1, 0, 0));
 
-		JButton btnReload = new JButton("Reset to original");
-		btnReload.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				open(txtFilename.getText());
-			}
-		});
-		panelFileSelection.add(btnReload);
+        // Retarget horizontal
+        JPanel panelRetargetH = new JPanel();
+        panelRetargetH.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
+        panelOperations.add(panelRetargetH);
+        panelRetargetH.setLayout(new FlowLayout(FlowLayout.CENTER, 5, 5));
 
-		JPanel panelOperations = new JPanel();
-		contentPane.add(panelOperations, BorderLayout.CENTER);
-		panelOperations.setLayout(new GridLayout(0, 1, 0, 0));
+        JButton btnRetargetH = new JButton("Retarget Horizontal");
+        btnRetargetH.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final int width = getTargetDimension(txtRetargetWidth);
+                if (width <= 0) {
+                    return;
+                }
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("RetargetH(w=[" + width + "])", "Error in Horizontal Retargeting!",
+                        new Callable<BufferedImage>() {
+                            public BufferedImage call() {
+                                return ImageProc.retargetHorizontal(source, width);
+                            }
+                        });
+            }
+        });
+        btnRetargetH.setEnabled(false);
+        panelRetargetH.add(btnRetargetH);
+        operationButtons.add(btnRetargetH);
 
-		// Retarget horizontal
-		JPanel panelRetargetH = new JPanel();
-		panelRetargetH.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
-		panelOperations.add(panelRetargetH);
-		panelRetargetH.setLayout(new FlowLayout(FlowLayout.CENTER, 5, 5));
+        JButton btnShowSeamsH = new JButton("Show seams");
+        btnShowSeamsH.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final int width = getTargetDimension(txtRetargetWidth);
+                if (width <= 0) {
+                    return;
+                }
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("ShowSeamsH(w=[" + width + "])", "Error Showing Horizontal Seams!",
+                        new Callable<BufferedImage>() {
+                            public BufferedImage call() {
+                                return ImageProc.showSeamsHorizontal(source, width);
+                            }
+                        });
+            }
+        });
+        btnShowSeamsH.setEnabled(false);
+        panelRetargetH.add(btnShowSeamsH);
+        operationButtons.add(btnShowSeamsH);
 
-		JButton btnRetargetH = new JButton("Retarget Horizontal");
-		btnRetargetH.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				int width = (Integer) txtRetargetWidth.getValue();
-				try {
-					BufferedImage img = ImageProc.retargetHorizontal(MainWindow.this.img, width);
-					MainWindow.this.img = img;
-					present("RetargetH(w=[" + width + "])");
-				} catch (Exception ex) {
-					ex.printStackTrace();
-					JOptionPane.showMessageDialog(MainWindow.this,
-							"Error in Horizontal Retargeting!\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
-				}
-			}
-		});
-		btnRetargetH.setEnabled(false);
-		panelRetargetH.add(btnRetargetH);
-		operationButtons.add(btnRetargetH);
+        JLabel lblRetargetWidth = new JLabel("Width:");
+        panelRetargetH.add(lblRetargetWidth);
 
-		JButton btnShowSeamsH = new JButton("Show seams");
-		btnShowSeamsH.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				int width = (Integer) txtRetargetWidth.getValue();
+        txtRetargetWidth = new JFormattedTextField(Integer.valueOf(640));
+        txtRetargetWidth.setColumns(5);
+        panelRetargetH.add(txtRetargetWidth);
 
-				try {
-					BufferedImage img = ImageProc.showSeamsHorizontal(MainWindow.this.img, width);
-					MainWindow.this.img = img;
-					present("ShowSeamsH(w=[" + width + "])");
-				} catch (Exception ex) {
-					ex.printStackTrace();
-					JOptionPane.showMessageDialog(MainWindow.this,
-							"Error Showing Horizontal Seams!\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
-				}
-			}
-		});
-		btnShowSeamsH.setEnabled(false);
-		panelRetargetH.add(btnShowSeamsH);
-		operationButtons.add(btnShowSeamsH);
+        // Retarget vertical
+        JPanel panelRetargetV = new JPanel();
+        panelRetargetV.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
+        panelOperations.add(panelRetargetV);
+        panelRetargetV.setLayout(new FlowLayout(FlowLayout.CENTER, 5, 5));
 
-		JLabel lblRetargetWidth = new JLabel("Width:");
-		panelRetargetH.add(lblRetargetWidth);
+        JButton btnRetargetV = new JButton("Retarget Vertical");
+        btnRetargetV.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final int height = getTargetDimension(txtRetargetHeight);
+                if (height <= 0) {
+                    return;
+                }
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("RetargetV(h=[" + height + "])", "Error in Vertical Retargeting!",
+                        new Callable<BufferedImage>() {
+                            public BufferedImage call() {
+                                return ImageProc.retargetVertical(source, height);
+                            }
+                        });
+            }
+        });
+        btnRetargetV.setEnabled(false);
+        panelRetargetV.add(btnRetargetV);
+        operationButtons.add(btnRetargetV);
 
-		txtRetargetWidth = new JFormattedTextField(new Integer(640));
-		txtRetargetWidth.setColumns(5);
-		panelRetargetH.add(txtRetargetWidth);
+        JButton btnShowSeamsV = new JButton("Show seams");
+        btnShowSeamsV.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final int height = getTargetDimension(txtRetargetHeight);
+                if (height <= 0) {
+                    return;
+                }
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("ShowSeamsV(h=[" + height + "])", "Error Showing Vertical Seams!",
+                        new Callable<BufferedImage>() {
+                            public BufferedImage call() {
+                                return ImageProc.showSeamsVertical(source, height);
+                            }
+                        });
+            }
+        });
+        btnShowSeamsV.setEnabled(false);
+        panelRetargetV.add(btnShowSeamsV);
+        operationButtons.add(btnShowSeamsV);
 
-		// Retarget vertical
-		JPanel panelRetargetV = new JPanel();
-		panelRetargetV.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
-		panelOperations.add(panelRetargetV);
-		panelRetargetV.setLayout(new FlowLayout(FlowLayout.CENTER, 5, 5));
+        JLabel lblRetargetHeight = new JLabel("Height:");
+        panelRetargetV.add(lblRetargetHeight);
 
-		JButton btnRetargetV = new JButton("Retarget Vertical");
-		btnRetargetV.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				int height = (Integer) txtRetargetHeight.getValue();
+        txtRetargetHeight = new JFormattedTextField(Integer.valueOf(480));
+        txtRetargetHeight.setColumns(5);
+        panelRetargetV.add(txtRetargetHeight);
 
-				try {
-					BufferedImage img = ImageProc.retargetVertical(MainWindow.this.img, height);
-					MainWindow.this.img = img;
-					present("RetargetV(h=[" + height + "])");
-				} catch (Exception ex) {
-					ex.printStackTrace();
-					JOptionPane.showMessageDialog(MainWindow.this,
-							"Error in Vertical Retargeting!\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
-				}
-			}
-		});
-		btnRetargetV.setEnabled(false);
-		panelRetargetV.add(btnRetargetV);
-		operationButtons.add(btnRetargetV);
+        // Multi-Sizing.
+        JPanel panelBonus = new JPanel();
+        panelBonus.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
+        panelBonus.setLayout(new FlowLayout(FlowLayout.CENTER, 2, 5));
+        panelOperations.add(panelBonus);
 
-		JButton btnShowSeamsV = new JButton("Show seams");
-		btnShowSeamsV.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				int height = (Integer) txtRetargetHeight.getValue();
+        String text = "<HTML><CENTER>BONUS:<BR>it's not exacly what you asked for, but,<BR>try to resize the image-window itself and it will resize on its own</CENTER></HTML>";
+        JLabel lblBonusMsg = new JLabel(text);
+        panelBonus.add(lblBonusMsg, BorderLayout.CENTER);
 
-				try {
-					BufferedImage img = ImageProc.showSeamsVertical(MainWindow.this.img, height);
-					MainWindow.this.img = img;
-					present("ShowSeamsV(h=[" + height + "])");
-				} catch (Exception ex) {
-					JOptionPane.showMessageDialog(MainWindow.this, "Error Showing Vertical Seams!\n" + ex.getMessage(),
-							"Error", JOptionPane.ERROR_MESSAGE);
-				}
-			}
-		});
-		btnShowSeamsV.setEnabled(false);
-		panelRetargetV.add(btnShowSeamsV);
-		operationButtons.add(btnShowSeamsV);
+        // Gray-scale, gradient-magnitude & Rotations.
+        JPanel panelMisc = new JPanel();
+        panelMisc.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
+        panelOperations.add(panelMisc);
+        panelMisc.setLayout(new FlowLayout(FlowLayout.CENTER, 5, 5));
 
-		JLabel lblRetargetHeight = new JLabel("Height:");
-		panelRetargetV.add(lblRetargetHeight);
+        JButton btnGrayScale = new JButton("Gray scale");
+        btnGrayScale.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("GrayScale", "Error in gray scale!", new Callable<BufferedImage>() {
+                    public BufferedImage call() {
+                        return ImageProc.grayScale(source);
+                    }
+                });
+            }
+        });
+        btnGrayScale.setEnabled(false);
+        panelMisc.add(btnGrayScale);
+        operationButtons.add(btnGrayScale);
 
-		txtRetargetHeight = new JFormattedTextField(new Integer(480));
-		txtRetargetHeight.setColumns(5);
-		panelRetargetV.add(txtRetargetHeight);
+        JButton btnGradientMag = new JButton("Gradient magnitude");
+        btnGradientMag.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("GradientMag", "Error in gradient magnitude!", new Callable<BufferedImage>() {
+                    public BufferedImage call() {
+                        return ImageProc.gradientMagnitude(source);
+                    }
+                });
+            }
+        });
+        btnGradientMag.setEnabled(false);
+        panelMisc.add(btnGradientMag);
+        operationButtons.add(btnGradientMag);
 
-		// Multi-Sizing.
-		JPanel panelBonus = new JPanel();
-		panelBonus.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
-		panelBonus.setLayout(new FlowLayout(FlowLayout.CENTER, 2, 5));
-		panelOperations.add(panelBonus);
+        JButton rotateCW = new JButton("Rotate CW");
+        rotateCW.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("Rotated clockwise", "Error rotating clockwise!", new Callable<BufferedImage>() {
+                    public BufferedImage call() {
+                        return ImageProc.rotatePictureCW(source);
+                    }
+                });
+            }
+        });
+        rotateCW.setEnabled(false);
+        panelMisc.add(rotateCW);
+        operationButtons.add(rotateCW);
 
-		String text = "<HTML><CENTER>BONUS:<BR>it's not exacly what you asked for, but,<BR>try to resize the image-window itself and it will resize on its own</CENTER></HTML>";
-		JLabel lblBonusMsg = new JLabel(text);
-		panelBonus.add(lblBonusMsg, BorderLayout.CENTER);
+        JButton rotateCCW = new JButton("Rotate CCW");
+        rotateCCW.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                final BufferedImage source = MainWindow.this.img;
+                runImageTask("Rotated counter-clockwise", "Error rotating counter-clockwise!",
+                        new Callable<BufferedImage>() {
+                            public BufferedImage call() {
+                                return ImageProc.rotatePictureCCW(source);
+                            }
+                        });
+            }
+        });
+        rotateCCW.setEnabled(false);
+        panelMisc.add(rotateCCW);
+        operationButtons.add(rotateCCW);
 
-		// Gray-scale, gradient-magnitude & Rotations.
-		JPanel panelMisc = new JPanel();
-		panelMisc.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
-		panelOperations.add(panelMisc);
-		panelMisc.setLayout(new FlowLayout(FlowLayout.CENTER, 5, 5));
+        // Lower panel
+        JPanel panelStatus = new JPanel();
+        panelStatus.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
+        panelOperations.add(panelStatus);
+        panelStatus.setLayout(new BorderLayout(0, 0));
 
-		JButton btnGrayScale = new JButton("Gray scale");
-		btnGrayScale.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				try {
-					img = ImageProc.grayScale(img);
-					present("GrayScale");
-				} catch (Exception ex) {
-					JOptionPane.showMessageDialog(MainWindow.this, "Error in gray scale!\n" + ex.getMessage(), "Error",
-							JOptionPane.ERROR_MESSAGE);
-				}
-			}
-		});
-		btnGrayScale.setEnabled(false);
-		panelMisc.add(btnGrayScale);
-		operationButtons.add(btnGrayScale);
+        JLabel lblStatus = new JLabel(" Current image:   ");
+        panelStatus.add(lblStatus, BorderLayout.WEST);
 
-		JButton btnGradientMag = new JButton("Gradient magnitude");
-		btnGradientMag.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				try {
-					img = ImageProc.gradientMagnitude(img);
-					present("GradientMag");
-				} catch (Exception ex) {
-					JOptionPane.showMessageDialog(MainWindow.this, "Error in gradient magnitude!\n" + ex.getMessage(),
-							"Error", JOptionPane.ERROR_MESSAGE);
-				}
+        txtStatus = new JTextArea();
+        txtStatus.setEditable(false);
+        txtStatus.setLineWrap(true);
+        JScrollPane scrollStatus = new JScrollPane(txtStatus);
+        panelStatus.add(scrollStatus);
 
-			}
-		});
-		btnGradientMag.setEnabled(false);
-		panelMisc.add(btnGradientMag);
-		operationButtons.add(btnGradientMag);
+        pack();
+        setLocation((getScreenWidth() - getWidth()) / 2, (getScreenHeight() - getHeight()) / 2);
+    }
 
-		JButton rotateCW = new JButton("Rotate CW");
-		rotateCW.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				img = ImageProc.rotatePictureCW(img);
-				present("Rotated counter-clockwise");
-			}
-		});
-		rotateCW.setEnabled(false);
-		panelMisc.add(rotateCW);
-		operationButtons.add(rotateCW);
+    /**
+     * Launch the application.
+     */
+    public static void main(String[] args) {
+        JFrame wnd = new MainWindow();
+        wnd.setVisible(true);
+    }
 
-		JButton rotateCCW = new JButton("Rotate CCW");
-		rotateCCW.addActionListener(new ActionListener() {
-			public void actionPerformed(ActionEvent e) {
-				img = ImageProc.rotatePictureCCW(img);
-				present("Rotated clockwise");
-			}
-		});
-		rotateCCW.setEnabled(false);
-		panelMisc.add(rotateCCW);
-		operationButtons.add(rotateCCW);
+    static Image loadAppIcon() {
+        try {
+            URL resource = MainWindow.class.getResource("/Assets/logo.png");
+            if (resource != null) {
+                return ImageIO.read(resource);
+            }
+            File file = new File("Assets/logo.png");
+            if (file.isFile()) {
+                return ImageIO.read(file);
+            }
+        } catch (IOException ignored) {
+            // Fall back to default window icon if the asset cannot be loaded.
+        }
+        return null;
+    }
 
-		// Lower panel
-		JPanel panelStatus = new JPanel();
-		panelStatus.setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
-		panelOperations.add(panelStatus);
-		panelStatus.setLayout(new BorderLayout(0, 0));
+    static int getScreenWidth() {
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().width;
+    }
 
-		JLabel lblStatus = new JLabel(" Current image:   ");
-		panelStatus.add(lblStatus, BorderLayout.WEST);
+    static int getScreenHeight() {
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height;
+    }
 
-		txtStatus = new JTextArea();
-		txtStatus.setEditable(false);
-		txtStatus.setLineWrap(true);
-		JScrollPane scrollStatus = new JScrollPane(txtStatus);
-		panelStatus.add(scrollStatus);
+    private int getTargetDimension(JFormattedTextField field) {
+        try {
+            field.commitEdit();
+        } catch (Exception ignored) {
+            // Fall back to existing value check below.
+        }
+        Object value = field.getValue();
+        if (value instanceof Number) {
+            int dim = ((Number) value).intValue();
+            if (dim > 0) {
+                return dim;
+            }
+        }
+        JOptionPane.showMessageDialog(this, "Please enter a positive integer dimension.", "Invalid dimension",
+                JOptionPane.ERROR_MESSAGE);
+        return -1;
+    }
 
-		pack();
-		setLocation((getScreenWidth() - getWidth()) / 2, (getsScreenHeight() - getHeight()) / 2);
-	}
+    private void setOperationButtonsEnabled(boolean enabled) {
+        for (JButton btn : operationButtons) {
+            btn.setEnabled(enabled);
+        }
+    }
 
-	void open(String filename) {
-		try {
-			BufferedImage img = ImageIO.read(new File(filename));
-			if (img == null)
-				throw new NullPointerException();
-			this.img = img;
-			imgTitle = new StringBuffer();
-			present("Opened " + new File(filename).getName());
-			txtRetargetHeight.setValue(img.getHeight());
-			txtRetargetWidth.setValue(img.getWidth());
-			for (JButton btn : operationButtons)
-				btn.setEnabled(true);
-		} catch (Exception ex) {
-			JOptionPane.showMessageDialog(this, "Can't open file!", "Error", JOptionPane.ERROR_MESSAGE);
-		}
-	}
+    private void runImageTask(final String label, final String errorTitle, final Callable<BufferedImage> task) {
+        setOperationButtonsEnabled(false);
+        new SwingWorker<BufferedImage, Void>() {
+            @Override
+            protected BufferedImage doInBackground() throws Exception {
+                return task.call();
+            }
 
-	void present(String txt) {
-		imgTitle.append(txt + "; ");
-		txtStatus.setText(imgTitle.toString());
-		new ImageWindow(img, imgTitle.toString()).setVisible(true);
-	}
+            @Override
+            protected void done() {
+                setOperationButtonsEnabled(MainWindow.this.img != null);
+                try {
+                    BufferedImage result = get();
+                    MainWindow.this.img = result;
+                    present(label);
+                } catch (Exception ex) {
+                    Throwable cause = (ex.getCause() != null) ? ex.getCause() : ex;
+                    cause.printStackTrace();
+                    JOptionPane.showMessageDialog(MainWindow.this, errorTitle + "\n" + cause.getMessage(), "Error",
+                            JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
 
-	static Image loadAppIcon() {
-		try {
-			URL resource = MainWindow.class.getResource("/Assets/logo.png");
-			if (resource != null) {
-				return ImageIO.read(resource);
-			}
-			File file = new File("Assets/logo.png");
-			if (file.isFile()) {
-				return ImageIO.read(file);
-			}
-		} catch (IOException ignored) {
-			// Fall back to default window icon if the asset cannot be loaded.
-		}
-		return null;
-	}
+    void open(String filename) {
+        try {
+            BufferedImage loaded = ImageIO.read(new File(filename));
+            if (loaded == null)
+                throw new NullPointerException();
+            this.img = loaded;
+            imgTitle = new StringBuilder();
+            present("Opened " + new File(filename).getName());
+            txtRetargetHeight.setValue(Integer.valueOf(loaded.getHeight()));
+            txtRetargetWidth.setValue(Integer.valueOf(loaded.getWidth()));
+            setOperationButtonsEnabled(true);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Can't open file!", "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
 
-	static int getScreenWidth() {
-		return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().width;
-	}
-
-	static int getsScreenHeight() {
-		return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height;
-	}
-
-	static boolean writeStringToFile(File outputFile, String string) {
-		PrintWriter pw;
-		try {
-			pw = new PrintWriter(outputFile);
-			pw.print(string);
-			pw.flush();
-			pw.close();
-		} catch (IOException e) {
-			return false;
-		}
-		return true;
-	}
-
-	static String twoDArrToString(int[][] arr) {
-		StringBuilder sb = new StringBuilder();
-		String newLine = System.lineSeparator();
-
-		for (int y = 0; y < arr.length; y++) {
-			for (int x = 0; x < arr[y].length; x++) {
-				sb.append(String.format("%3s,", arr[y][x]));
-			}
-			sb.append(newLine);
-		}
-
-		return sb.toString();
-	}
+    void present(String txt) {
+        imgTitle.append(txt + "; ");
+        txtStatus.setText(imgTitle.toString());
+        new ImageWindow(img, imgTitle.toString()).setVisible(true);
+    }
 }
