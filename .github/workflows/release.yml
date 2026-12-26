@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win-x64
+            archive: SeamCarving-win-x64.zip
+          - os: ubuntu-latest
+            platform: linux-x64
+            archive: SeamCarving-linux-x64.tar.gz
+          - os: macos-latest
+            platform: macos-arm64
+            archive: SeamCarving-macos-arm64.zip
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 19
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'corretto'
+          java-version: '19'
+
+      - name: Compile Java sources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin, dist | Out-Null
+          $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+          javac --release 8 -d bin $sources
+
+      - name: Package runnable JAR
+        shell: pwsh
+        run: |
+          jar --create --file dist/SeamCarving.jar --main-class edu.cg.MainWindow -C bin . -C . Assets/logo.png
+
+      - name: Build Windows app-image
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          jpackage `
+            --type app-image `
+            --dest build-app `
+            --input dist `
+            --main-jar SeamCarving.jar `
+            --main-class edu.cg.MainWindow `
+            --name SeamCarving `
+            --icon Assets/icon.ico
+          Compress-Archive -Path build-app/SeamCarving -DestinationPath dist/${{ matrix.archive }} -Force
+
+      - name: Build Linux app-image
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          jpackage \
+            --type app-image \
+            --dest build-app \
+            --input dist \
+            --main-jar SeamCarving.jar \
+            --main-class edu.cg.MainWindow \
+            --name SeamCarving \
+            --icon Assets/logo.png
+          tar -czf "dist/${{ matrix.archive }}" -C build-app SeamCarving
+
+      - name: Build macOS app-image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p build-icon/SeamCarving.iconset
+          sips -z 16 16   Assets/logo.png --out build-icon/SeamCarving.iconset/icon_16x16.png
+          sips -z 32 32   Assets/logo.png --out build-icon/SeamCarving.iconset/icon_16x16@2x.png
+          sips -z 32 32   Assets/logo.png --out build-icon/SeamCarving.iconset/icon_32x32.png
+          sips -z 64 64   Assets/logo.png --out build-icon/SeamCarving.iconset/icon_32x32@2x.png
+          sips -z 128 128 Assets/logo.png --out build-icon/SeamCarving.iconset/icon_128x128.png
+          sips -z 256 256 Assets/logo.png --out build-icon/SeamCarving.iconset/icon_128x128@2x.png
+          sips -z 256 256 Assets/logo.png --out build-icon/SeamCarving.iconset/icon_256x256.png
+          sips -z 512 512 Assets/logo.png --out build-icon/SeamCarving.iconset/icon_256x256@2x.png
+          iconutil -c icns build-icon/SeamCarving.iconset -o build-icon/icon.icns
+          jpackage \
+            --type app-image \
+            --dest build-app \
+            --input dist \
+            --main-jar SeamCarving.jar \
+            --main-class edu.cg.MainWindow \
+            --name SeamCarving \
+            --icon build-icon/icon.icns
+          ditto -c -k --keepParent build-app/SeamCarving.app "dist/${{ matrix.archive }}"
+
+      - name: Upload platform artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SeamCarving-${{ matrix.platform }}
+          path: dist/${{ matrix.archive }}
+
+      - name: Upload runnable JAR
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: SeamCarving-jar
+          path: dist/SeamCarving.jar
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: release-assets/*
